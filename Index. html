@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>India Racing 2.0</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body {
+            background-color: #111;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none;
+        }
+        #gameCanvas {
+            display: block;
+            width: 100vw;
+            height: calc(100vh - 60px);
+        }
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            right: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            color: white;
+            font-weight: bold;
+            font-size: 18px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            pointer-events: none;
+            z-index: 10;
+        }
+        .hud-box {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 8px 15px;
+            border-radius: 20px;
+            border: 2px solid #ff9933;
+        }
+        #menuScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: calc(100vh - 60px);
+            background: linear-gradient(180deg, rgba(255,153,51,0.85) 0%, rgba(19,136,8,0.85) 100%);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+            color: white;
+            text-align: center;
+            padding: 20px;
+        }
+        h1 {
+            font-size: 42px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            text-shadow: 3px 3px 0px #000080;
+            margin-bottom: 10px;
+        }
+        p {
+            font-size: 16px;
+            margin-bottom: 25px;
+            background: rgba(0,0,0,0.4);
+            padding: 8px 15px;
+            border-radius: 10px;
+        }
+        button {
+            background: linear-gradient(45deg, #ff512f, #dd2476);
+            color: white;
+            border: 3px solid #fff;
+            padding: 15px 40px;
+            font-size: 24px;
+            font-weight: bold;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 8px 15px rgba(0,0,0,0.4);
+            transition: transform 0.1s;
+        }
+        button:active {
+            transform: scale(0.95);
+        }
+        #adBannerSpace {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100vw;
+            height: 60px;
+            background: #000;
+            color: #666;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 12px;
+            border-top: 1px solid #333;
+            z-index: 30;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="hud">
+        <div class="hud-box">🏆 स्कोर: <span id="scoreText">0</span></div>
+        <div class="hud-box">🪙 कॉइन्स: <span id="coinText">0</span></div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="menuScreen">
+        <h1 id="menuTitle">INDIA RACING 2.0</h1>
+        <p id="menuSub">बाएं/दाएं स्वाइप करें • ऊपर स्वाइप से जंप करें</p>
+        <button id="startBtn">खेल शुरू करें ▶</button>
+    </div>
+
+    <div id="adBannerSpace">AdMob Banner: ca-app-pub-1448911747997244/4650955089</div>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", async () => {
+            try {
+                if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AdMob) {
+                    const { AdMob } = window.Capacitor.Plugins;
+                    await AdMob.initialize({
+                        requestTrackingAuthorization: true,
+                        initializeForTesting: false
+                    });
+                    await AdMob.showBanner({
+                        adId: 'ca-app-pub-1448911747997244/4650955089',
+                        adSize: 'ADAPTIVE_BANNER',
+                        position: 'BOTTOM_CENTER',
+                        margin: 0,
+                        isTesting: false
+                    });
+                }
+            } catch (e) {
+                console.log("AdMob Web Preview Mode");
+            }
+        });
+
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx;
+        let bgmInterval;
+
+        function initAudio() {
+            if (!audioCtx) audioCtx = new AudioContext();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playTone(freq, type, duration, vol = 0.1) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        function playCoinSound() {
+            playTone(987.77, 'sine', 0.1, 0.15);
+            setTimeout(() => playTone(1318.51, 'sine', 0.2, 0.15), 60);
+        }
+
+        function playJumpSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(200, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(600, audioCtx.currentTime + 0.25);
+            gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.25);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.25);
+        }
+
+        function playSwipeSound() { playTone(300, 'sine', 0.08, 0.1); }
+
+        function playCrashSound() {
+            playTone(120, 'sawtooth', 0.4, 0.3);
+            setTimeout(() => playTone(80, 'square', 0.4, 0.3), 100);
+        }
+
+        function startBGM() {
+            stopBGM();
+            const notes = [261.63, 329.63, 392.00, 523.25, 392.00, 329.63];
+            let step = 0;
+            bgmInterval = setInterval(() => {
+                if (gameRunning) {
+                    playTone(notes[step % notes.length], 'triangle', 0.18, 0.06);
+                    step++;
+                }
+            }, 220);
+        }
+
+        function stopBGM() { if (bgmInterval) clearInterval(bgmInterval); }
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const menuScreen = document.getElementById('menuScreen');
+        const startBtn = document.getElementById('startBtn');
+        const scoreText = document.getElementById('scoreText');
+        const coinText = document.getElementById('coinText');
+        const menuTitle = document.getElementById('menuTitle');
+        const menuSub = document.getElementById('menuSub');
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight - 60;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        let gameRunning = false, score = 0, coins = 0, speed = 0.012, roadOffset = 0;
+        let playerLane = 0, currentLaneX = 0, playerY = 0, velocityY = 0, isJumping = false;
+        let obstacles = [], spawnTimer = 0;
+
+        function resetGame() {
+            score = 0; coins = 0; speed = 0.012;
+            playerLane = 0; currentLaneX = 0; playerY = 0; velocityY = 0; isJumping = false;
+            obstacles = [];
+            scoreText.innerText = "0"; coinText.innerText = "0";
+        }
+
+        function spawnObjects() {
+            const lanes = [-1, 0, 1];
+            const randomLane = lanes[Math.floor(Math.random() * lanes.length)];
+            const rand = Math.random();
+            if (rand < 0.45) {
+                for (let i = 0; i < 4; i++) {
+                    obstacles.push({ lane: randomLane, z: 1.0 + (i * 0.08), type: 'coin', collected: false });
+                }
+            } else if (rand < 0.75) {
+                obstacles.push({ lane: randomLane, z: 1.0, type: 'barrier' });
+            } else {
+                obstacles.push({ lane: randomLane, z: 1.0, type: 'train' });
+            }
+        }
+
+        function project(lane, z, yOffset = 0) {
+            const horizonY = canvas.height * 0.35;
+            const groundY = canvas.height * 0.92;
+            const scale = Math.pow(1 - z, 1.5);
+            const screenY = horizonY + (groundY - horizonY) * scale - (yOffset * scale);
+            const laneWidth = (canvas.width * 0.85 * scale) / 3;
+            const screenX = (canvas.width / 2) + (lane * laneWidth);
+            return { x: screenX, y: screenY, scale: scale, width: laneWidth };
+        }
+
+        function drawEnvironment() {
+            const horizonY = canvas.height * 0.35;
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+            skyGrad.addColorStop(0, '#1e3c72');
+            skyGrad.addColorStop(0.6, '#ff7e5f');
+            skyGrad.addColorStop(1, '#feb47b');
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, canvas.width, horizonY);
+
+            ctx.fillStyle = '#fff59d';
+            ctx.beginPath();
+            ctx.arc(canvas.width / 2, horizonY - 20, 45, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#2e7d32';
+            ctx.fillRect(0, horizonY, canvas.width, canvas.height - horizonY);
+
+            ctx.fillStyle = '#37474f';
+            ctx.beginPath();
+            ctx.moveTo(canvas.width * 0.45, horizonY);
+            ctx.lineTo(canvas.width * 0.55, horizonY);
+            ctx.lineTo(canvas.width * 0.98, canvas.height);
+            ctx.lineTo(canvas.width * 0.02, canvas.height);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.strokeStyle = '#ff9933'; ctx.lineWidth = 6;
+            ctx.beginPath(); ctx.moveTo(canvas.width * 0.45, horizonY); ctx.lineTo(canvas.width * 0.02, canvas.height); ctx.stroke();
+
+            ctx.strokeStyle = '#138808';
+            ctx.beginPath(); ctx.moveTo(canvas.width * 0.55, horizonY); ctx.lineTo(canvas.width * 0.98, canvas.height); ctx.stroke();
+
+            roadOffset = (roadOffset + speed) % 0.1;
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+            for (let z = roadOffset; z < 1.0; z += 0.1) {
+                const pLeft = project(-0.5, z), pRight = project(0.5, z);
+                ctx.fillRect(pLeft.x - (3 * pLeft.scale), pLeft.y, 6 * pLeft.scale, 25 * pLeft.scale);
+                ctx.fillRect(pRight.x - (3 * pRight.scale), pRight.y, 6 * pRight.scale, 25 * pRight.scale);
+            }
+        }
+        function drawPlayer() {
+            currentLaneX += (playerLane - currentLaneX) * 0.2;
+            if (isJumping) {
+                playerY += velocityY;
+                velocityY -= 1.2;
+                if (playerY <= 0) { playerY = 0; isJumping = false; }
+            }
+            const p = project(currentLaneX, 0.12, playerY);
+            const size = 55 * p.scale;
+            const shadowP = project(currentLaneX, 0.12, 0);
+
+            ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            ctx.beginPath();
+            ctx.ellipse(shadowP.x, shadowP.y, size * 0.6, size * 0.2, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#ff5722';
+            ctx.beginPath();
+            ctx.roundRect(p.x - size * 0.4, p.y - size * 1.4, size * 0.8, size * 0.9, 10);
+            ctx.fill();
+
+            ctx.fillStyle = '#000080';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y - size * 1.65, size * 0.35, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#00e5ff';
+            ctx.fillRect(p.x - size * 0.25, p.y - size * 1.75, size * 0.5, size * 0.15);
+        }
+
+        function updateAndDrawObjects() {
+            obstacles.sort((a, b) => b.z - a.z);
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let obj = obstacles[i];
+                obj.z -= speed;
+                if (obj.z <= 0.02) { obstacles.splice(i, 1); continue; }
+                const p = project(obj.lane, obj.z);
+
+                if (obj.type === 'coin' && !obj.collected) {
+                    const r = 22 * p.scale;
+                    ctx.fillStyle = '#ffd700';
+                    ctx.beginPath(); ctx.arc(p.x, p.y - r * 1.5, r, 0, Math.PI * 2); ctx.fill();
+                    ctx.strokeStyle = '#ff8f00'; ctx.lineWidth = 3 * p.scale; ctx.stroke();
+                    if (Math.abs(obj.z - 0.12) < 0.05 && Math.abs(obj.lane - currentLaneX) < 0.4) {
+                        obj.collected = true; coins++; score += 10;
+                        coinText.innerText = coins; playCoinSound();
+                    }
+                } else if (obj.type === 'barrier') {
+                    const w = p.width * 0.75, h = 45 * p.scale;
+                    ctx.fillStyle = '#d50000'; ctx.fillRect(p.x - w / 2, p.y - h, w, h);
+                    ctx.fillStyle = '#ffffff'; ctx.fillRect(p.x - w / 2, p.y - h * 0.65, w, h * 0.3);
+                    if (Math.abs(obj.z - 0.12) < 0.035 && Math.abs(obj.lane - currentLaneX) < 0.35 && playerY < 35) gameOver();
+                } else if (obj.type === 'train') {
+                    const w = p.width * 0.8, h = 110 * p.scale;
+                    ctx.fillStyle = '#1565c0'; ctx.fillRect(p.x - w / 2, p.y - h, w, h);
+                    ctx.fillStyle = '#ffeb3b'; ctx.fillRect(p.x - w / 2, p.y - h * 0.5, w, h * 0.15);
+                    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y - h * 0.25, 10 * p.scale, 0, Math.PI * 2); ctx.fill();
+                    if (Math.abs(obj.z - 0.12) < 0.04 && Math.abs(obj.lane - currentLaneX) < 0.35 && playerY < 85) gameOver();
+                }
+            }
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawEnvironment(); updateAndDrawObjects(); drawPlayer();
+            score += 1; scoreText.innerText = Math.floor(score / 5);
+            if (speed < 0.028) speed += 0.000004;
+            spawnTimer++;
+            if (spawnTimer > Math.max(25, 55 - speed * 1000)) { spawnObjects(); spawnTimer = 0; }
+            requestAnimationFrame(gameLoop);
+        }
+
+        function gameOver() {
+            gameRunning = false; stopBGM(); playCrashSound();
+            menuTitle.innerText = "GAME OVER!";
+            menuSub.innerText = `आपका स्कोर: ${Math.floor(score / 5)} | कॉइन्स: ${coins}`;
+            startBtn.innerText = "फिर से खेलें ↻";
+            menuScreen.style.display = 'flex';
+        }
+
+        startBtn.addEventListener('click', () => {
+            initAudio(); resetGame();
+            menuScreen.style.display = 'none';
+            gameRunning = true; startBGM(); gameLoop();
+        });
+
+        let touchStartX = 0, touchStartY = 0;
+        window.addEventListener('touchstart', e => {
+            touchStartX = e.changedTouches[0].screenX;
+            touchStartY = e.changedTouches[0].screenY;
+        });
+
+        window.addEventListener('touchend', e => {
+            if (!gameRunning) return;
+            let dx = e.changedTouches[0].screenX - touchStartX;
+            let dy = e.changedTouches[0].screenY - touchStartY;
+            if (Math.abs(dx) > Math.abs(dy)) {
+                if (dx > 30 && playerLane < 1) { playerLane++; playSwipeSound(); }
+                else if (dx < -30 && playerLane > -1) { playerLane--; playSwipeSound(); }
+            } else {
+                if (dy < -30 && !isJumping) { isJumping = true; velocityY = 18; playJumpSound(); }
+            }
+        });
+
+        window.addEventListener('keydown', e => {
+            if (!gameRunning) return;
+            if (e.key === 'ArrowRight' && playerLane < 1) { playerLane++; playSwipeSound(); }
+            else if (e.key === 'ArrowLeft' && playerLane > -1) { playerLane--; playSwipeSound(); }
+            else if ((e.key === 'ArrowUp' || e.key === ' ') && !isJumping) { isJumping = true; velocityY = 18; playJumpSound(); }
+        });
+    </script>
+</body>
+</html>
